@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Watch Later Shelf</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="popup-container">
+    <header class="popup-header">
+      <div class="brand">
+        <img src="../../icons/icon.svg" alt="" class="brand-icon" />
+        <div>
+          <h1>Watch Later Shelf</h1>
+          <p class="subtitle">YouTube Homepage</p>
+        </div>
+      </div>
+      <label class="switch" title="Enable on homepage">
+        <input type="checkbox" id="enabled" />
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <main class="popup-body" id="settingsForm">
+      <section class="card-section">
+        <h2 class="section-title">Feed Behavior</h2>
+        <div class="radio-group">
+          <label class="radio-option">
+            <input type="radio" name="feedMode" value="prepend" />
+            <div>
+              <span class="option-label">Show above recommendations</span>
+              <span class="option-desc">Keep normal YouTube feed below Watch Later</span>
+            </div>
+          </label>
+          <label class="radio-option">
+            <input type="radio" name="feedMode" value="replace" />
+            <div>
+              <span class="option-label">Distraction-free mode</span>
+              <span class="option-desc">Hide recommendations and only show Watch Later</span>
+            </div>
+          </label>
+        </div>
+        <label class="checkbox-row mt-8">
+          <input type="checkbox" id="hideShortsOnHome" />
+          <span>Hide Shorts on homepage</span>
+        </label>
+      </section>
+
+      <section class="card-section">
+        <h2 class="section-title">Layout</h2>
+        <div class="field-row">
+          <label for="displayMode">Limit by:</label>
+          <select id="displayMode">
+            <option value="rows">Rows</option>
+            <option value="custom_count">Video count</option>
+          </select>
+        </div>
+
+        <div class="field-row" id="rowCountGroup">
+          <label for="rowCount">Rows:</label>
+          <select id="rowCount">
+            <option value="1">1 row</option>
+            <option value="2">2 rows</option>
+            <option value="3">3 rows</option>
+            <option value="4">4 rows</option>
+          </select>
+        </div>
+
+        <div class="field-row hidden" id="customCountGroup">
+          <label for="customVideoCount">Videos:</label>
+          <input type="number" id="customVideoCount" min="1" max="50" value="8" />
+        </div>
+
+        <div class="field-row">
+          <label for="columnsPerRow">Per row:</label>
+          <select id="columnsPerRow">
+            <option value="3">3 videos</option>
+            <option value="4">4 videos</option>
+            <option value="5">5 videos</option>
+          </select>
+        </div>
+
+        <div class="field-row">
+          <label for="sortOrder">Sort:</label>
+          <select id="sortOrder">
+            <option value="default">Default (playlist order)</option>
+            <option value="reverse">Oldest first</option>
+            <option value="in_progress">In-progress first</option>
+            <option value="random">Random</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="card-section">
+        <h2 class="section-title">Buttons &amp; Filters</h2>
+        <label class="checkbox-row">
+          <input type="checkbox" id="showOneClickRemove" />
+          <span>1-click remove button on thumbnails</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="showLoadMoreButton" />
+          <span>"Show More" button at bottom of shelf</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="showAddButtonOnFeed" />
+          <span>"+ Watch Later" button at bottom of feed videos</span>
+        </label>
+        <label class="checkbox-row mt-8">
+          <input type="checkbox" id="showDurationFilters" />
+          <span>Show duration filter chips</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="showCleanWatchedButton" />
+          <span>Show "Clean Watched" button</span>
+        </label>
+        <label class="checkbox-row">
+          <input type="checkbox" id="autoHideWatched" />
+          <span>Hide watched videos (&ge; 90%)</span>
+        </label>
+      </section>
+
+      <section class="card-section">
+        <h2 class="section-title">Cache</h2>
+        <div class="cache-status-row">
+          <span id="cacheInfoText" class="cache-info-text">Checking...</span>
+          <div class="cache-actions">
+            <button type="button" id="syncCacheBtn" class="mini-btn accent">Sync</button>
+            <button type="button" id="clearCacheBtn" class="mini-btn">Clear</button>
+          </div>
+        </div>
+        <div class="field-row">
+          <label for="cacheTtlMinutes">Refresh interval:</label>
+          <select id="cacheTtlMinutes">
+            <option value="5">5 min</option>
+            <option value="10">10 min</option>
+            <option value="30">30 min</option>
+            <option value="60">1 hour</option>
+            <option value="0">Every page load</option>
+          </select>
+        </div>
+      </section>
+    </main>
+
+    <footer class="popup-footer">
+      <span id="saveStatus" class="save-status">Auto-saves on change</span>
+      <button type="button" id="resetBtn" class="reset-btn">Reset</button>
+    </footer>
+  </div>
+
+  <script src="../common/settings.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

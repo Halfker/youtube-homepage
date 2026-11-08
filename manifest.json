@@ -1,0 +1,58 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube Watch Later Homepage Shelf",
+  "version": "1.0.0",
+  "description": "Manage your YouTube homepage by displaying your Watch Later videos in the first rows, with 1-click removal, duration filters, sorting, and distraction-free mode.",
+  "icons": {
+    "48": "icons/icon.svg",
+    "96": "icons/icon.svg",
+    "128": "icons/icon.svg"
+  },
+  "action": {
+    "default_icon": {
+      "48": "icons/icon.svg",
+      "96": "icons/icon.svg"
+    },
+    "default_title": "YouTube Watch Later Shelf Settings",
+    "default_popup": "src/popup/popup.html"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "*://*.youtube.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://www.youtube.com/*",
+        "*://m.youtube.com/*"
+      ],
+      "css": [
+        "src/styles/shelf.css"
+      ],
+      "js": [
+        "src/common/settings.js",
+        "src/content/youtube-api.js",
+        "src/content/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "src/content/page-bridge.js"
+      ],
+      "matches": [
+        "*://*.youtube.com/*"
+      ]
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "yt-watch-later-shelf@yagiz.dev",
+      "strict_min_version": "109.0"
+    }
+  }
+}
