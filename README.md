@@ -1,18 +1,22 @@
 # youtube-homepage
 
-Firefox extension to customize the YouTube homepage and put your **Watch Later** playlist at the top of the feed.
+Firefox extension to customize the YouTube homepage and put your **Watch Later** (and any other playlists) at the top of the feed.
 
-I built this because I kept saving videos to Watch Later and never actually watching them due to the homepage algorithm. This puts your saved videos in the first couple of rows on `youtube.com` so you see them first.
+I built this because I kept saving videos to Watch Later and never actually watching them due to the homepage algorithm. This puts your saved playlists in the first rows on `youtube.com` so you see them first.
 
 ## What it does
 
-- Injects a Watch Later shelf at the top of the YouTube homepage (configurable by row count or video count).
-- **1-click remove** button on thumbnails to quickly clear videos from Watch Later without opening menus.
-- **Distraction-free mode** option to hide standard homepage recommendations completely.
-- Option to hide YouTube Shorts from the homepage feed.
-- Sort by playlist order, oldest first, in-progress first, or random shuffle.
+- **Multiple playlist shelves**: Show Watch Later, Liked Videos, or any of your other playlists as separate shelves on the homepage. Auto-detects your playlists or lets you paste any playlist URL/ID.
+- **1-click remove** button on thumbnails to quickly clear videos from your playlist without opening menus.
+- **Surprise Me** button on each shelf to pick and play a random video matching your current filter.
+- **Distraction-free mode** option to hide standard homepage recommendations completely, plus an option to hide YouTube Shorts.
+- **Grid & card customization**:
+  - Choose 2–6 videos per row (and optionally apply the same column count to the main YouTube homepage grid).
+  - Toggle channel avatar/logo, view counts, and upload dates on both your shelves and the homepage feed.
+  - Customize the shelf background (Default, Transparent/Seamless, Solid Dark, Frosted Glass, or a custom color + opacity).
+- Sort shelves by playlist order, oldest first, in-progress first, or random shuffle.
 - Quick filter chips by video length (`< 10m`, `10-30m`, `30m+`) and a button to clean up already watched videos.
-- Caches playlist data locally in `browser.storage.local` so the shelf loads right away without waiting on a network request every time.
+- Caches playlist data locally in `browser.storage.local` so shelves load right away without waiting on a network request every time.
 
 ## Running locally in Firefox
 
@@ -21,7 +25,7 @@ I built this because I kept saving videos to Watch Later and never actually watc
 3. Pick `manifest.json` from this repo.
 4. Go to [youtube.com](https://www.youtube.com) (make sure you're logged in).
 
-Click the extension icon in the toolbar to change row count, sort order, or toggle distraction-free mode.
+Click the extension icon in the toolbar to manage your shelves, grid layout, and appearance.
 
 ## License
 
