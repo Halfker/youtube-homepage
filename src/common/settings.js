@@ -21,6 +21,7 @@
     showSurpriseMeButton: true,
     collapsed: false,
     cacheTtlMinutes: 10,
+    showCacheIndicator: true,
 
     // Multiple playlist shelves
     shelves: [

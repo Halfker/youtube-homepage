@@ -36,6 +36,7 @@
     syncCacheBtn: document.getElementById('syncCacheBtn'),
     clearCacheBtn: document.getElementById('clearCacheBtn'),
     cacheTtlMinutes: document.getElementById('cacheTtlMinutes'),
+    showCacheIndicator: document.getElementById('showCacheIndicator'),
     saveStatus: document.getElementById('saveStatus'),
     resetBtn: document.getElementById('resetBtn')
   };
@@ -234,6 +235,7 @@
 
     const ttl = s.cacheTtlMinutes !== undefined ? s.cacheTtlMinutes : 10;
     els.cacheTtlMinutes.value = String(ttl);
+    els.showCacheIndicator.checked = s.showCacheIndicator !== false;
   }
 
   function readForm() {
@@ -266,7 +268,8 @@
       showDurationFilters: els.showDurationFilters.checked,
       showCleanWatchedButton: els.showCleanWatchedButton.checked,
       autoHideWatched: els.autoHideWatched.checked,
-      cacheTtlMinutes: parseInt(els.cacheTtlMinutes.value, 10) || 0
+      cacheTtlMinutes: parseInt(els.cacheTtlMinutes.value, 10) || 0,
+      showCacheIndicator: els.showCacheIndicator.checked
     };
   }
 

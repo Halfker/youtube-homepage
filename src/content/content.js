@@ -590,7 +590,7 @@
           )
         : null,
 
-      st.timestamp > 0
+      settings.showCacheIndicator && st.timestamp > 0
         ? el('span', {
             className: 'yt-wl-cache-badge',
             title: `Last synced at ${new Date(st.timestamp).toLocaleTimeString()}`,
