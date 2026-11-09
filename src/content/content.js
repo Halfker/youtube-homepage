@@ -1,16 +1,11 @@
 (function () {
   const ext = typeof browser !== 'undefined' ? browser : chrome;
-  const SHELF_ID = 'yt-wl-homepage-shelf';
+  const ROOT_ID = 'yt-wl-shelves-root';
   const TOAST_ID = 'yt-wl-toast-container';
 
   let settings = { ...window.YTWLSettings.DEFAULT_SETTINGS };
-  let videos = [];
-  let cacheTimestamp = 0;
-  let extraRows = 0;
-  let shuffledIds = [];
-  let durationFilter = 'all';
-  let loading = false;
-  let loadError = null;
+  // Map of playlistId -> { title, videos, timestamp, loading, error, extraRows, durationFilter, shuffledIds }
+  const shelfState = new Map();
   let observer = null;
 
   function el(tag, attrs = {}, children = []) {
@@ -62,6 +57,27 @@
     return p === '/' || p === '/index';
   }
 
+  function getState(playlistId, fallbackTitle) {
+    if (!shelfState.has(playlistId)) {
+      shelfState.set(playlistId, {
+        id: playlistId,
+        title: fallbackTitle || (playlistId === 'WL' ? 'Watch Later' : playlistId),
+        videos: [],
+        timestamp: 0,
+        loading: false,
+        error: null,
+        extraRows: 0,
+        durationFilter: 'all',
+        shuffledIds: []
+      });
+    }
+    const st = shelfState.get(playlistId);
+    if (fallbackTitle && (!st.title || st.title === playlistId)) {
+      st.title = fallbackTitle;
+    }
+    return st;
+  }
+
   function formatCacheTime(ts) {
     if (!ts) return '';
     const sec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
@@ -70,11 +86,21 @@
     return `cached ${Math.floor(sec / 3600)}h ago`;
   }
 
-  function isCacheValid() {
-    if (!cacheTimestamp || !videos.length) return false;
+  function isCacheValid(st) {
+    if (!st.timestamp || !st.videos.length) return false;
     const ttl = parseInt(settings.cacheTtlMinutes, 10);
     if (isNaN(ttl) || ttl <= 0) return false;
-    return Date.now() - cacheTimestamp < ttl * 60 * 1000;
+    return Date.now() - st.timestamp < ttl * 60 * 1000;
+  }
+
+  function hexToRgba(hex, opacityPercent) {
+    const clean = (hex || '#1a2433').replace('#', '');
+    const num = parseInt(clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean, 16);
+    const r = (num >> 16) & 255;
+    const g = (num >> 8) & 255;
+    const b = num & 255;
+    const a = Math.min(1, Math.max(0, (parseInt(opacityPercent, 10) ?? 85) / 100));
+    return `rgba(${r}, ${g}, ${b}, ${a})`;
   }
 
   function updateShortsVisibility() {
@@ -120,6 +146,36 @@
     });
   }
 
+  function tagFeedMetadataSpans() {
+    if (!isHome() || !settings.enabled) return;
+
+    const metaBlocks = document.querySelectorAll(
+      'ytd-browse[page-subtype="home"] #metadata-line, ytd-browse[page-subtype="home"] .yt-content-metadata-view-model__metadata-row'
+    );
+
+    metaBlocks.forEach((row) => {
+      const spans = row.querySelectorAll(
+        'span.inline-metadata-item, span.yt-core-attributed-string'
+      );
+      spans.forEach((sp) => {
+        if (sp.hasAttribute('data-yt-wl-meta')) return;
+        const txt = (sp.textContent || '').trim().toLowerCase();
+        if (!txt) return;
+        if (txt.includes('view') || txt.includes('watching') || txt.includes('görüntüleme')) {
+          sp.setAttribute('data-yt-wl-meta', 'views');
+        } else if (
+          txt.includes('ago') ||
+          txt.includes('streamed') ||
+          txt.includes('premier') ||
+          txt.includes('önce') ||
+          /\d+\s*(hour|day|week|month|year|minute|second)/i.test(txt)
+        ) {
+          sp.setAttribute('data-yt-wl-meta', 'date');
+        }
+      });
+    });
+  }
+
   function injectFeedBottomButtons() {
     const existing = document.querySelectorAll('.yt-wl-feed-bottom-btn-wrap');
     if (!isHome() || !settings.enabled || !settings.showAddButtonOnFeed) {
@@ -127,7 +183,8 @@
       return;
     }
 
-    const wlIds = new Set(videos.map((v) => v.videoId));
+    const wlState = getState('WL', 'Watch Later');
+    const wlIds = new Set(wlState.videos.map((v) => v.videoId));
     const items = document.querySelectorAll(
       'ytd-browse[page-subtype="home"] ytd-rich-item-renderer'
     );
@@ -171,18 +228,18 @@
 
           try {
             if (isSaved) {
-              const entry = videos.find((v) => v.videoId === videoId);
-              await window.YTWLApi.removeVideoFromWatchLater(videoId, entry?.setVideoId || null);
-              videos = videos.filter((v) => v.videoId !== videoId);
-              const saved = await window.YTWLSettings.setCachedVideos(videos);
-              if (saved) cacheTimestamp = saved.timestamp;
+              const entry = wlState.videos.find((v) => v.videoId === videoId);
+              await window.YTWLApi.removeVideoFromPlaylist('WL', videoId, entry?.setVideoId || null);
+              wlState.videos = wlState.videos.filter((v) => v.videoId !== videoId);
+              const saved = await window.YTWLSettings.setCachedPlaylist('WL', wlState.videos, 'Watch Later');
+              if (saved) wlState.timestamp = saved.timestamp;
               toast('Removed from Watch Later', 'info');
             } else {
-              await window.YTWLApi.addVideoToWatchLater(videoId);
+              await window.YTWLApi.addVideoToWatchLater(videoId, 'WL');
               toast('Added to Watch Later', 'success');
-              await syncVideos(false, true);
+              await syncShelf('WL', false, true);
             }
-            renderShelf();
+            renderAllShelves();
             injectFeedBottomButtons();
           } catch (err) {
             toast('Failed to update Watch Later', 'error');
@@ -204,8 +261,19 @@
 
     root.classList.toggle('yt-wl-hide-recommendations', active && settings.feedMode === 'replace');
     root.classList.toggle('yt-wl-hide-shorts-home', active && Boolean(settings.hideShortsOnHome));
+    root.classList.toggle('yt-wl-hide-channel-logo', active && !settings.showChannelLogo);
+    root.classList.toggle('yt-wl-hide-view-count', active && !settings.showViewCount);
+    root.classList.toggle('yt-wl-hide-upload-date', active && !settings.showUploadDate);
+    root.classList.toggle('yt-wl-sync-yt-grid', active && Boolean(settings.syncGridWithYoutube));
+
+    if (active && settings.syncGridWithYoutube) {
+      root.style.setProperty('--yt-wl-yt-grid-cols', String(getColumns()));
+    } else {
+      root.style.removeProperty('--yt-wl-yt-grid-cols');
+    }
 
     updateShortsVisibility();
+    tagFeedMetadataSpans();
   }
 
   function toast(msg, type = 'info') {
@@ -231,40 +299,54 @@
     const w = window.innerWidth;
     if (w < 700) return 1;
     if (w < 1050) return Math.min(2, col);
-    if (w < 1400) return Math.min(3, col);
+    if (w < 1350) return Math.min(3, col);
     return col;
   }
 
-  function getDisplayLimit() {
+  function getDisplayLimit(st) {
     const cols = getColumns();
     if (settings.displayMode === 'custom_count') {
       const base = Math.max(1, parseInt(settings.customVideoCount, 10) || 8);
-      return base + extraRows * cols;
+      return base + st.extraRows * cols;
     }
     const rows = Math.max(1, parseInt(settings.rowCount, 10) || 2);
-    return (rows + extraRows) * cols;
+    return (rows + st.extraRows) * cols;
   }
 
-  function getProcessedVideos() {
+  function getShelfSortOrder(playlistId) {
+    if (settings.shelfSortOrders && settings.shelfSortOrders[playlistId]) {
+      return settings.shelfSortOrders[playlistId];
+    }
+    return settings.sortOrder || 'default';
+  }
+
+  function isShelfCollapsed(playlistId) {
+    if (settings.collapsedShelves && playlistId in settings.collapsedShelves) {
+      return Boolean(settings.collapsedShelves[playlistId]);
+    }
+    return false;
+  }
+
+  function getProcessedVideos(st) {
     const threshold = parseInt(settings.watchedThreshold, 10) || 90;
-    let list = videos.slice();
+    let list = st.videos.slice();
 
     if (settings.autoHideWatched) {
       list = list.filter((v) => (v.percentWatched || 0) < threshold);
     }
 
-    if (durationFilter !== 'all') {
+    if (st.durationFilter !== 'all') {
       list = list.filter((v) => {
         const s = v.durationSeconds || 0;
         if (!s) return true;
-        if (durationFilter === 'short') return s < 600;
-        if (durationFilter === 'medium') return s >= 600 && s <= 1800;
-        if (durationFilter === 'long') return s > 1800;
+        if (st.durationFilter === 'short') return s < 600;
+        if (st.durationFilter === 'medium') return s >= 600 && s <= 1800;
+        if (st.durationFilter === 'long') return s > 1800;
         return true;
       });
     }
 
-    const order = settings.sortOrder || 'default';
+    const order = getShelfSortOrder(st.id);
     if (order === 'reverse') {
       list.reverse();
     } else if (order === 'in_progress') {
@@ -276,60 +358,83 @@
         return a.index - b.index;
       });
     } else if (order === 'random') {
-      if (!shuffledIds.length) {
-        shuffledIds = videos.map((v) => v.videoId).sort(() => Math.random() - 0.5);
+      if (!st.shuffledIds.length) {
+        st.shuffledIds = st.videos.map((v) => v.videoId).sort(() => Math.random() - 0.5);
       }
-      const rank = new Map(shuffledIds.map((id, i) => [id, i]));
+      const rank = new Map(st.shuffledIds.map((id, i) => [id, i]));
       list.sort((a, b) => (rank.get(a.videoId) ?? 9999) - (rank.get(b.videoId) ?? 9999));
     }
 
     return list;
   }
 
-  function getWatchedList() {
+  function getWatchedList(st) {
     const threshold = parseInt(settings.watchedThreshold, 10) || 90;
-    return videos.filter((v) => (v.percentWatched || 0) >= threshold);
+    return st.videos.filter((v) => (v.percentWatched || 0) >= threshold);
   }
 
-  async function removeVideo(video, cardNode) {
+  async function removeVideo(playlistId, video, cardNode) {
     if (!video?.videoId) return;
+    const st = getState(playlistId);
 
     cardNode.classList.add('yt-wl-card-removing');
     try {
-      await window.YTWLApi.removeVideoFromWatchLater(video.videoId, video.setVideoId);
-      videos = videos.filter((v) => v.videoId !== video.videoId);
-      const saved = await window.YTWLSettings.setCachedVideos(videos);
-      if (saved) cacheTimestamp = saved.timestamp;
+      await window.YTWLApi.removeVideoFromPlaylist(playlistId, video.videoId, video.setVideoId);
+      st.videos = st.videos.filter((v) => v.videoId !== video.videoId);
+      const saved = await window.YTWLSettings.setCachedPlaylist(playlistId, st.videos, st.title);
+      if (saved) st.timestamp = saved.timestamp;
       toast(`Removed "${video.title.slice(0, 40)}"`, 'success');
-      renderShelf();
+      renderAllShelves();
       injectFeedBottomButtons();
     } catch (e) {
       cardNode.classList.remove('yt-wl-card-removing');
-      toast('Could not remove video', 'error');
+      toast('Could not remove video from playlist', 'error');
     }
   }
 
-  async function cleanWatched() {
-    const watched = getWatchedList();
+  async function cleanWatched(playlistId) {
+    const st = getState(playlistId);
+    const watched = getWatchedList(st);
     if (!watched.length) return;
 
     try {
       toast(`Removing ${watched.length} watched video(s)...`, 'info');
-      await window.YTWLApi.removeMultipleVideosFromWatchLater(watched);
+      await window.YTWLApi.removeMultipleVideosFromPlaylist(playlistId, watched);
       const ids = new Set(watched.map((v) => v.videoId));
-      videos = videos.filter((v) => !ids.has(v.videoId));
-      const saved = await window.YTWLSettings.setCachedVideos(videos);
-      if (saved) cacheTimestamp = saved.timestamp;
+      st.videos = st.videos.filter((v) => !ids.has(v.videoId));
+      const saved = await window.YTWLSettings.setCachedPlaylist(playlistId, st.videos, st.title);
+      if (saved) st.timestamp = saved.timestamp;
       toast(`Removed ${watched.length} watched video(s)`, 'success');
-      renderShelf();
+      renderAllShelves();
       injectFeedBottomButtons();
     } catch (e) {
       toast('Failed to remove watched videos', 'error');
     }
   }
 
-  function buildCard(video) {
-    const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(video.videoId)}&list=WL`;
+  function formatVideoMetaText(video) {
+    let views = video.viewsText || '';
+    let date = video.dateText || '';
+
+    if (!views && !date && video.videoInfoText) {
+      const parts = video.videoInfoText.split(/[•·]/).map((s) => s.trim()).filter(Boolean);
+      if (parts.length >= 2) {
+        views = parts[0];
+        date = parts.slice(1).join(' ');
+      } else if (parts.length === 1) {
+        if (/view/i.test(parts[0])) views = parts[0];
+        else date = parts[0];
+      }
+    }
+
+    const out = [];
+    if (settings.showViewCount && views) out.push(views);
+    if (settings.showUploadDate && date) out.push(date);
+    return out.join(' • ');
+  }
+
+  function buildCard(playlistId, video) {
+    const watchUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(video.videoId)}&list=${encodeURIComponent(playlistId)}`;
     const channelHref = video.channelUrl ? `https://www.youtube.com${video.channelUrl}` : watchUrl;
 
     const card = el('article', {
@@ -370,11 +475,11 @@
         {
           type: 'button',
           className: 'yt-wl-remove-btn',
-          title: 'Remove from Watch Later',
+          title: 'Remove from playlist',
           onClick: (e) => {
             e.preventDefault();
             e.stopPropagation();
-            removeVideo(video, card);
+            removeVideo(playlistId, video, card);
           }
         },
         [
@@ -387,7 +492,22 @@
 
     card.appendChild(thumb);
 
-    card.appendChild(
+    const metaText = formatVideoMetaText(video);
+    const channelInitial = (video.channelName || 'Y').trim().charAt(0).toUpperCase();
+
+    const detailsRow = el('div', { className: 'yt-wl-details-row' }, [
+      settings.showChannelLogo
+        ? el(
+            'a',
+            {
+              className: 'yt-wl-channel-avatar',
+              href: channelHref,
+              title: video.channelName
+            },
+            [el('span', { textContent: channelInitial })]
+          )
+        : null,
+
       el('div', { className: 'yt-wl-meta' }, [
         el('a', {
           className: 'yt-wl-video-title',
@@ -401,50 +521,86 @@
             href: channelHref,
             textContent: video.channelName
           }),
-          video.videoInfoText
-            ? el('div', { className: 'yt-wl-video-info', textContent: video.videoInfoText })
+          metaText
+            ? el('div', { className: 'yt-wl-video-info', textContent: metaText })
             : null
         ])
       ])
-    );
+    ]);
 
+    card.appendChild(detailsRow);
     return card;
   }
 
-  function buildHeader(filtered) {
-    const watched = getWatchedList();
-    const first = filtered[0] || videos[0];
+  function handleSurpriseMe(st, filtered) {
+    const pool = filtered.length > 0 ? filtered : st.videos;
+    if (!pool.length) {
+      toast('No videos available to pick from', 'info');
+      return;
+    }
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    window.location.href = `https://www.youtube.com/watch?v=${encodeURIComponent(chosen.videoId)}&list=${encodeURIComponent(st.id)}`;
+  }
+
+  function buildHeader(st, filtered) {
+    const collapsed = isShelfCollapsed(st.id);
+    const watched = getWatchedList(st);
+    const first = filtered[0] || st.videos[0];
+    const playlistUrl = `https://www.youtube.com/playlist?list=${encodeURIComponent(st.id)}`;
     const playUrl = first
-      ? `https://www.youtube.com/watch?v=${encodeURIComponent(first.videoId)}&list=WL`
-      : 'https://www.youtube.com/playlist?list=WL';
+      ? `https://www.youtube.com/watch?v=${encodeURIComponent(first.videoId)}&list=${encodeURIComponent(st.id)}`
+      : playlistUrl;
+
+    const shelfIconPath =
+      st.id === 'WL'
+        ? 'M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm4.2 14.2L11 13V7h1.5v5.2l4.5 2.7-.8 1.3z'
+        : 'M4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm16-4H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8 12.5v-9l6 4.5-6 4.5z';
 
     const left = el('div', { className: 'yt-wl-header-left' }, [
-      el('a', { className: 'yt-wl-title-link', href: 'https://www.youtube.com/playlist?list=WL' }, [
-        el('span', { className: 'yt-wl-icon-badge' }, [
-          icon('M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm4.2 14.2L11 13V7h1.5v5.2l4.5 2.7-.8 1.3z', '0 0 24 24', 20)
-        ]),
-        el('h2', { className: 'yt-wl-shelf-title', textContent: 'Watch Later' }),
-        el('span', { className: 'yt-wl-count-pill', textContent: `${videos.length}` })
+      el('a', { className: 'yt-wl-title-link', href: playlistUrl }, [
+        el('span', { className: 'yt-wl-icon-badge' }, [icon(shelfIconPath, '0 0 24 24', 20)]),
+        el('h2', { className: 'yt-wl-shelf-title', textContent: st.title || st.id }),
+        el('span', { className: 'yt-wl-count-pill', textContent: `${st.videos.length}` })
       ]),
 
-      videos.length > 0
+      st.videos.length > 0
         ? el('a', { className: 'yt-wl-action-btn yt-wl-play-all-btn', href: playUrl }, [
             icon('M8 5v14l11-7z', '0 0 24 24', 16),
             el('span', { textContent: 'Play All' })
           ])
         : null,
 
-      cacheTimestamp > 0
+      settings.showSurpriseMeButton && st.videos.length > 0
+        ? el(
+            'button',
+            {
+              type: 'button',
+              className: 'yt-wl-action-btn yt-wl-surprise-btn',
+              title: 'Pick a random video from this shelf and play it now',
+              onClick: () => handleSurpriseMe(st, filtered)
+            },
+            [
+              icon(
+                'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM7.5 18c-.83 0-1.5-.67-1.5-1.5S6.67 15 7.5 15s1.5.67 1.5 1.5S8.33 18 7.5 18zm0-9C6.67 9 6 8.33 6 7.5S6.67 6 7.5 6 9 6.67 9 7.5 8.33 9 7.5 9zm4.5 4.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4.5 4.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm0-9c-.83 0-1.5-.67-1.5-1.5S15.67 6 16.5 6s1.5.67 1.5 1.5S17.33 9 16.5 9z',
+                '0 0 24 24',
+                16
+              ),
+              el('span', { textContent: 'Surprise Me' })
+            ]
+          )
+        : null,
+
+      st.timestamp > 0
         ? el('span', {
             className: 'yt-wl-cache-badge',
-            title: `Last synced at ${new Date(cacheTimestamp).toLocaleTimeString()}`,
-            textContent: formatCacheTime(cacheTimestamp)
+            title: `Last synced at ${new Date(st.timestamp).toLocaleTimeString()}`,
+            textContent: formatCacheTime(st.timestamp)
           })
         : null
     ]);
 
     let chips = null;
-    if (settings.showDurationFilters && !settings.collapsed) {
+    if (settings.showDurationFilters && !collapsed) {
       const opts = [
         { id: 'all', label: 'All' },
         { id: 'short', label: '< 10 min' },
@@ -457,17 +613,18 @@
         opts.map((o) =>
           el('button', {
             type: 'button',
-            className: `yt-wl-chip ${durationFilter === o.id ? 'yt-wl-chip-active' : ''}`,
+            className: `yt-wl-chip ${st.durationFilter === o.id ? 'yt-wl-chip-active' : ''}`,
             textContent: o.label,
             onClick: () => {
-              durationFilter = o.id;
-              renderShelf();
+              st.durationFilter = o.id;
+              renderAllShelves();
             }
           })
         )
       );
     }
 
+    const activeSort = getShelfSortOrder(st.id);
     const sortSelect = el(
       'select',
       {
@@ -475,10 +632,13 @@
         onChange: async (e) => {
           const val = e.target.value;
           if (val === 'random') {
-            shuffledIds = videos.map((v) => v.videoId).sort(() => Math.random() - 0.5);
+            st.shuffledIds = st.videos.map((v) => v.videoId).sort(() => Math.random() - 0.5);
           }
-          settings = await window.YTWLSettings.saveSettings({ sortOrder: val });
-          renderShelf();
+          const shelfSortOrders = { ...(settings.shelfSortOrders || {}), [st.id]: val };
+          const patch = { shelfSortOrders };
+          if (st.id === 'WL') patch.sortOrder = val;
+          settings = await window.YTWLSettings.saveSettings(patch);
+          renderAllShelves();
         }
       },
       [
@@ -488,12 +648,12 @@
         el('option', { value: 'random', textContent: 'Order: Random' })
       ]
     );
-    sortSelect.value = settings.sortOrder || 'default';
+    sortSelect.value = activeSort;
 
     const right = el('div', { className: 'yt-wl-header-right' }, [
-      !settings.collapsed ? sortSelect : null,
+      !collapsed ? sortSelect : null,
 
-      !settings.collapsed && settings.sortOrder === 'random'
+      !collapsed && activeSort === 'random'
         ? el(
             'button',
             {
@@ -501,21 +661,21 @@
               className: 'yt-wl-icon-btn',
               title: 'Shuffle',
               onClick: () => {
-                shuffledIds = videos.map((v) => v.videoId).sort(() => Math.random() - 0.5);
-                renderShelf();
+                st.shuffledIds = st.videos.map((v) => v.videoId).sort(() => Math.random() - 0.5);
+                renderAllShelves();
               }
             },
             [icon('M10.59 9.17L5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41l-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z', '0 0 24 24', 16)]
           )
         : null,
 
-      !settings.collapsed && settings.showCleanWatchedButton && watched.length > 0
+      !collapsed && settings.showCleanWatchedButton && watched.length > 0
         ? el(
             'button',
             {
               type: 'button',
               className: 'yt-wl-action-btn yt-wl-clean-btn',
-              onClick: cleanWatched
+              onClick: () => cleanWatched(st.id)
             },
             [
               icon('M9 16.2L4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4L9 16.2z', '0 0 24 24', 15),
@@ -528,9 +688,9 @@
         'button',
         {
           type: 'button',
-          className: `yt-wl-icon-btn ${loading ? 'yt-wl-spinning' : ''}`,
-          title: 'Refresh Watch Later',
-          onClick: () => syncVideos(true, true)
+          className: `yt-wl-icon-btn ${st.loading ? 'yt-wl-spinning' : ''}`,
+          title: 'Refresh playlist',
+          onClick: () => syncShelf(st.id, true, true)
         },
         [icon('M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z', '0 0 24 24', 18)]
       ),
@@ -540,15 +700,19 @@
         {
           type: 'button',
           className: 'yt-wl-icon-btn',
-          title: settings.collapsed ? 'Expand' : 'Collapse',
+          title: collapsed ? 'Expand' : 'Collapse',
           onClick: async () => {
-            settings = await window.YTWLSettings.saveSettings({ collapsed: !settings.collapsed });
-            renderShelf();
+            const collapsedShelves = {
+              ...(settings.collapsedShelves || {}),
+              [st.id]: !collapsed
+            };
+            settings = await window.YTWLSettings.saveSettings({ collapsedShelves });
+            renderAllShelves();
           }
         },
         [
           icon(
-            settings.collapsed
+            collapsed
               ? 'M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z'
               : 'M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z',
             '0 0 24 24',
@@ -561,53 +725,35 @@
     return el('header', { className: 'yt-wl-shelf-header' }, [left, chips, right]);
   }
 
-  function getGridContainer() {
-    return (
-      document.querySelector('ytd-browse[page-subtype="home"] ytd-rich-grid-renderer') ||
-      document.querySelector('ytd-browse:not([hidden]) ytd-rich-grid-renderer')
-    );
-  }
+  function buildSingleShelfElement(shelfCfg, cols) {
+    const st = getState(shelfCfg.id, shelfCfg.title);
+    const collapsed = isShelfCollapsed(st.id);
+    const bgTheme = settings.shelfBgTheme || 'default';
 
-  function removeShelf() {
-    const s = document.getElementById(SHELF_ID);
-    if (s) s.remove();
-  }
+    const shelf = el('section', {
+      className: 'yt-wl-shelf-container',
+      dataset: {
+        playlistId: st.id,
+        bgTheme
+      }
+    });
 
-  function renderShelf() {
-    updatePageClasses();
-
-    if (!isHome() || !settings.enabled) {
-      removeShelf();
-      return;
-    }
-
-    const grid = getGridContainer();
-    if (!grid) return;
-
-    const contents = grid.querySelector('#contents');
-    if (!contents) return;
-
-    let shelf = document.getElementById(SHELF_ID);
-    if (!shelf) {
-      shelf = el('section', { id: SHELF_ID, className: 'yt-wl-shelf-container' });
-      grid.insertBefore(shelf, contents);
-    } else if (shelf.parentElement !== grid || shelf.nextElementSibling !== contents) {
-      grid.insertBefore(shelf, contents);
-    }
-
-    const cols = getColumns();
     shelf.style.setProperty('--yt-wl-columns', String(cols));
+    if (bgTheme === 'custom') {
+      shelf.style.setProperty(
+        '--yt-wl-custom-bg',
+        hexToRgba(settings.shelfCustomColor, settings.shelfCustomOpacity)
+      );
+    }
 
-    const filtered = getProcessedVideos();
-    const limit = getDisplayLimit();
+    const filtered = getProcessedVideos(st);
+    const limit = getDisplayLimit(st);
     const visible = filtered.slice(0, limit);
 
-    while (shelf.firstChild) shelf.removeChild(shelf.firstChild);
+    shelf.appendChild(buildHeader(st, filtered));
+    if (collapsed) return shelf;
 
-    shelf.appendChild(buildHeader(filtered));
-    if (settings.collapsed) return;
-
-    if (loading && !videos.length) {
+    if (st.loading && !st.videos.length) {
       shelf.appendChild(
         el(
           'div',
@@ -621,52 +767,58 @@
           )
         )
       );
-      return;
+      return shelf;
     }
 
-    if (loadError && !videos.length) {
+    if (st.error && !st.videos.length) {
       shelf.appendChild(
         el('div', { className: 'yt-wl-empty-state' }, [
-          el('p', { className: 'yt-wl-empty-title', textContent: 'Could not load Watch Later.' }),
-          el('p', { className: 'yt-wl-empty-subtitle', textContent: 'Check that you are logged into YouTube.' }),
+          el('p', { className: 'yt-wl-empty-title', textContent: `Could not load "${st.title}".` }),
+          el('p', { className: 'yt-wl-empty-subtitle', textContent: 'Check that the playlist exists and you are logged in.' }),
           el('button', {
             type: 'button',
             className: 'yt-wl-action-btn',
             textContent: 'Retry',
-            onClick: () => syncVideos(true, true)
+            onClick: () => syncShelf(st.id, true, true)
           })
         ])
       );
-      return;
+      return shelf;
     }
 
     if (!visible.length) {
-      const msg = !videos.length
-        ? 'Your Watch Later list is empty.'
+      const msg = !st.videos.length
+        ? `"${st.title}" is empty.`
         : 'No videos match the selected filter.';
       shelf.appendChild(
         el('div', { className: 'yt-wl-empty-state' }, [
           el('p', { className: 'yt-wl-empty-title', textContent: msg }),
-          videos.length > 0 && durationFilter !== 'all'
+          st.videos.length > 0 && st.durationFilter !== 'all'
             ? el('button', {
                 type: 'button',
                 className: 'yt-wl-action-btn',
                 textContent: 'Clear Filter',
                 onClick: () => {
-                  durationFilter = 'all';
-                  renderShelf();
+                  st.durationFilter = 'all';
+                  renderAllShelves();
                 }
               })
             : null
         ])
       );
-      return;
+      return shelf;
     }
 
-    shelf.appendChild(el('div', { className: 'yt-wl-grid' }, visible.map(buildCard)));
+    shelf.appendChild(
+      el(
+        'div',
+        { className: 'yt-wl-grid' },
+        visible.map((v) => buildCard(st.id, v))
+      )
+    );
 
     const remaining = Math.max(0, filtered.length - visible.length);
-    if (settings.showLoadMoreButton && (remaining > 0 || extraRows > 0)) {
+    if (settings.showLoadMoreButton && (remaining > 0 || st.extraRows > 0)) {
       shelf.appendChild(
         el('div', { className: 'yt-wl-bottom-actions-bar' }, [
           remaining > 0
@@ -676,8 +828,8 @@
                   type: 'button',
                   className: 'yt-wl-bottom-load-btn',
                   onClick: () => {
-                    extraRows += 1;
-                    renderShelf();
+                    st.extraRows += 1;
+                    renderAllShelves();
                   }
                 },
                 [
@@ -687,15 +839,15 @@
               )
             : null,
 
-          extraRows > 0
+          st.extraRows > 0
             ? el(
                 'button',
                 {
                   type: 'button',
                   className: 'yt-wl-bottom-load-btn yt-wl-bottom-collapse-btn',
                   onClick: () => {
-                    extraRows = 0;
-                    renderShelf();
+                    st.extraRows = 0;
+                    renderAllShelves();
                   }
                 },
                 [
@@ -719,11 +871,61 @@
         }),
         el('a', {
           className: 'yt-wl-view-all-link',
-          href: 'https://www.youtube.com/playlist?list=WL',
+          href: `https://www.youtube.com/playlist?list=${encodeURIComponent(st.id)}`,
           textContent: 'View Full Playlist →'
         })
       ])
     );
+
+    return shelf;
+  }
+
+  function getGridContainer() {
+    return (
+      document.querySelector('ytd-browse[page-subtype="home"] ytd-rich-grid-renderer') ||
+      document.querySelector('ytd-browse:not([hidden]) ytd-rich-grid-renderer')
+    );
+  }
+
+  function removeRoot() {
+    const r = document.getElementById(ROOT_ID);
+    if (r) r.remove();
+  }
+
+  function getEnabledShelves() {
+    const list = Array.isArray(settings.shelves) ? settings.shelves : [];
+    return list.filter((s) => s && s.id && s.enabled !== false);
+  }
+
+  function renderAllShelves() {
+    updatePageClasses();
+
+    const activeShelves = getEnabledShelves();
+    if (!isHome() || !settings.enabled || activeShelves.length === 0) {
+      removeRoot();
+      return;
+    }
+
+    const grid = getGridContainer();
+    if (!grid) return;
+
+    const contents = grid.querySelector('#contents');
+    if (!contents) return;
+
+    let root = document.getElementById(ROOT_ID);
+    if (!root) {
+      root = el('div', { id: ROOT_ID, className: 'yt-wl-shelves-root' });
+      grid.insertBefore(root, contents);
+    } else if (root.parentElement !== grid || root.nextElementSibling !== contents) {
+      grid.insertBefore(root, contents);
+    }
+
+    while (root.firstChild) root.removeChild(root.firstChild);
+
+    const cols = getColumns();
+    for (const shelfCfg of activeShelves) {
+      root.appendChild(buildSingleShelfElement(shelfCfg, cols));
+    }
   }
 
   function hasListChanged(a, b) {
@@ -736,39 +938,67 @@
     return false;
   }
 
-  async function syncVideos(notify = false, force = false) {
-    if (loading) return;
+  async function syncShelf(playlistId, notify = false, force = false) {
+    const st = getState(playlistId);
+    if (st.loading) return;
 
-    if (!force && isCacheValid()) {
-      renderShelf();
+    if (!force && isCacheValid(st)) {
+      renderAllShelves();
       return;
     }
 
-    loading = true;
-    loadError = null;
-    if (!videos.length || notify) renderShelf();
+    st.loading = true;
+    st.error = null;
+    if (!st.videos.length || notify) renderAllShelves();
 
     try {
-      const fresh = await window.YTWLApi.fetchWatchLaterVideos();
-      const list = Array.isArray(fresh) ? fresh : [];
-      const changed = hasListChanged(videos, list);
+      const data = await window.YTWLApi.fetchPlaylistData(playlistId);
+      const list = Array.isArray(data?.videos) ? data.videos : [];
+      const changed = hasListChanged(st.videos, list);
 
-      videos = list;
-      if (settings.sortOrder === 'random' && (changed || !shuffledIds.length)) {
-        shuffledIds = videos.map((v) => v.videoId).sort(() => Math.random() - 0.5);
+      st.videos = list;
+      if (data?.title && data.title !== playlistId) {
+        st.title = data.title;
+        // Also update shelf title in settings if it was just a raw ID
+        const idx = (settings.shelves || []).findIndex((s) => s.id === playlistId);
+        if (idx !== -1 && settings.shelves[idx].title === playlistId) {
+          settings.shelves[idx].title = data.title;
+          await window.YTWLSettings.saveSettings({ shelves: settings.shelves });
+        }
       }
 
-      const saved = await window.YTWLSettings.setCachedVideos(videos);
-      cacheTimestamp = saved ? saved.timestamp : Date.now();
+      if (getShelfSortOrder(playlistId) === 'random' && (changed || !st.shuffledIds.length)) {
+        st.shuffledIds = st.videos.map((v) => v.videoId).sort(() => Math.random() - 0.5);
+      }
 
-      if (notify) toast(`Synced ${videos.length} videos`, 'success');
+      const saved = await window.YTWLSettings.setCachedPlaylist(playlistId, st.videos, st.title);
+      st.timestamp = saved ? saved.timestamp : Date.now();
+
+      if (notify) toast(`Synced ${st.videos.length} videos for "${st.title}"`, 'success');
     } catch (e) {
-      loadError = e.message || 'Error';
-      if (notify) toast('Failed to sync Watch Later', 'error');
+      st.error = e.message || 'Error';
+      if (notify) toast(`Failed to sync "${st.title}"`, 'error');
     } finally {
-      loading = false;
-      renderShelf();
+      st.loading = false;
+      renderAllShelves();
       injectFeedBottomButtons();
+    }
+  }
+
+  async function syncAllEnabledShelves(notify = false, force = false) {
+    const enabled = getEnabledShelves();
+    await Promise.all(enabled.map((s) => syncShelf(s.id, notify, force)));
+  }
+
+  async function discoverAndCachePlaylists() {
+    try {
+      const list = await window.YTWLApi.fetchUserPlaylists();
+      if (Array.isArray(list) && list.length > 0) {
+        await window.YTWLSettings.setKnownPlaylists(list);
+      }
+      return list;
+    } catch (e) {
+      return [];
     }
   }
 
@@ -779,14 +1009,15 @@
     observer = new MutationObserver(() => {
       if (!isHome() || !settings.enabled) return;
 
-      if (!document.getElementById(SHELF_ID)) {
+      if (!document.getElementById(ROOT_ID)) {
         const g = getGridContainer();
-        if (g?.querySelector('#contents')) renderShelf();
+        if (g?.querySelector('#contents')) renderAllShelves();
       }
 
       clearTimeout(timer);
       timer = setTimeout(() => {
         updateShortsVisibility();
+        tagFeedMetadataSpans();
         if (settings.showAddButtonOnFeed) injectFeedBottomButtons();
       }, 150);
     });
@@ -801,31 +1032,38 @@
     settings = await window.YTWLSettings.getSettings();
     updatePageClasses();
 
-    const cached = await window.YTWLSettings.getCachedVideos();
-    if (cached && Array.isArray(cached.videos) && cached.videos.length > 0) {
-      videos = cached.videos;
-      cacheTimestamp = cached.timestamp || Date.now();
-      if (settings.sortOrder === 'random') {
-        shuffledIds = videos.map((v) => v.videoId).sort(() => Math.random() - 0.5);
+    const cachedMap = await window.YTWLSettings.getAllCachedPlaylists();
+    for (const [id, entry] of Object.entries(cachedMap)) {
+      if (entry && Array.isArray(entry.videos)) {
+        const st = getState(id, entry.title);
+        st.videos = entry.videos;
+        st.timestamp = entry.timestamp || Date.now();
+        if (getShelfSortOrder(id) === 'random') {
+          st.shuffledIds = st.videos.map((v) => v.videoId).sort(() => Math.random() - 0.5);
+        }
       }
-      renderShelf();
     }
 
+    renderAllShelves();
+
     window.YTWLSettings.onSettingsChanged((next) => {
-      const prevSort = settings.sortOrder;
       settings = next;
-      extraRows = 0;
-      if (next.sortOrder === 'random' && prevSort !== 'random') {
-        shuffledIds = videos.map((v) => v.videoId).sort(() => Math.random() - 0.5);
-      }
-      renderShelf();
+      renderAllShelves();
+      syncAllEnabledShelves(false, false);
       injectFeedBottomButtons();
     });
 
     ext.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (msg?.type === 'FORCE_SYNC_CACHE') {
-        syncVideos(true, true).then(() => {
-          sendResponse({ ok: true, count: videos.length, timestamp: cacheTimestamp });
+        syncAllEnabledShelves(true, true).then(() => {
+          const wl = getState('WL');
+          sendResponse({ ok: true, count: wl.videos.length, timestamp: wl.timestamp });
+        });
+        return true;
+      }
+      if (msg?.type === 'DISCOVER_PLAYLISTS') {
+        discoverAndCachePlaylists().then((list) => {
+          sendResponse({ ok: true, playlists: list });
         });
         return true;
       }
@@ -835,10 +1073,10 @@
     window.addEventListener('yt-navigate-finish', () => {
       updatePageClasses();
       if (isHome()) {
-        renderShelf();
-        syncVideos(false, false);
+        renderAllShelves();
+        syncAllEnabledShelves(false, false);
       } else {
-        removeShelf();
+        removeRoot();
       }
     });
 
@@ -846,15 +1084,16 @@
     window.addEventListener('resize', () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
-        if (isHome() && settings.enabled) renderShelf();
+        if (isHome() && settings.enabled) renderAllShelves();
       }, 200);
     });
 
     initObserver();
 
     if (isHome()) {
-      renderShelf();
-      syncVideos(false, false);
+      renderAllShelves();
+      syncAllEnabledShelves(false, false);
+      discoverAndCachePlaylists();
     }
   }
 

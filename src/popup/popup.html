@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Watch Later Shelf</title>
+  <title>Watch Later &amp; Playlist Shelves</title>
   <link rel="stylesheet" href="popup.css" />
 </head>
 <body>
@@ -12,8 +12,8 @@
       <div class="brand">
         <img src="../../icons/icon.svg" alt="" class="brand-icon" />
         <div>
-          <h1>Watch Later Shelf</h1>
-          <p class="subtitle">YouTube Homepage</p>
+          <h1>Homepage Shelves</h1>
+          <p class="subtitle">YouTube Playlist &amp; Feed Manager</p>
         </div>
       </div>
       <label class="switch" title="Enable on homepage">
@@ -24,20 +24,38 @@
 
     <main class="popup-body" id="settingsForm">
       <section class="card-section">
+        <div class="section-header-row">
+          <h2 class="section-title">Playlist Shelves</h2>
+          <button type="button" id="detectPlaylistsBtn" class="mini-btn accent">Detect Playlists</button>
+        </div>
+        <p class="hint-text">Check playlists to display as shelves on your homepage:</p>
+        <div id="playlistList" class="playlist-list"></div>
+
+        <div class="add-playlist-row">
+          <input
+            type="text"
+            id="customPlaylistInput"
+            placeholder="Paste Playlist URL or ID (e.g. PL...)"
+          />
+          <button type="button" id="addPlaylistBtn" class="mini-btn accent">Add</button>
+        </div>
+      </section>
+
+      <section class="card-section">
         <h2 class="section-title">Feed Behavior</h2>
         <div class="radio-group">
           <label class="radio-option">
             <input type="radio" name="feedMode" value="prepend" />
             <div>
               <span class="option-label">Show above recommendations</span>
-              <span class="option-desc">Keep normal YouTube feed below Watch Later</span>
+              <span class="option-desc">Keep normal YouTube feed below your shelves</span>
             </div>
           </label>
           <label class="radio-option">
             <input type="radio" name="feedMode" value="replace" />
             <div>
               <span class="option-label">Distraction-free mode</span>
-              <span class="option-desc">Hide recommendations and only show Watch Later</span>
+              <span class="option-desc">Hide recommendations and only show your shelves</span>
             </div>
           </label>
         </div>
@@ -48,9 +66,9 @@
       </section>
 
       <section class="card-section">
-        <h2 class="section-title">Layout</h2>
+        <h2 class="section-title">Grid &amp; Appearance</h2>
         <div class="field-row">
-          <label for="displayMode">Limit by:</label>
+          <label for="displayMode">Limit shelf by:</label>
           <select id="displayMode">
             <option value="rows">Rows</option>
             <option value="custom_count">Video count</option>
@@ -58,7 +76,7 @@
         </div>
 
         <div class="field-row" id="rowCountGroup">
-          <label for="rowCount">Rows:</label>
+          <label for="rowCount">Rows per shelf:</label>
           <select id="rowCount">
             <option value="1">1 row</option>
             <option value="2">2 rows</option>
@@ -68,21 +86,69 @@
         </div>
 
         <div class="field-row hidden" id="customCountGroup">
-          <label for="customVideoCount">Videos:</label>
+          <label for="customVideoCount">Videos per shelf:</label>
           <input type="number" id="customVideoCount" min="1" max="50" value="8" />
         </div>
 
         <div class="field-row">
-          <label for="columnsPerRow">Per row:</label>
+          <label for="columnsPerRow">Videos per row:</label>
           <select id="columnsPerRow">
-            <option value="3">3 videos</option>
-            <option value="4">4 videos</option>
-            <option value="5">5 videos</option>
+            <option value="2">2 per row</option>
+            <option value="3">3 per row</option>
+            <option value="4">4 per row</option>
+            <option value="5">5 per row</option>
+            <option value="6">6 per row</option>
           </select>
         </div>
 
+        <label class="checkbox-row">
+          <input type="checkbox" id="syncGridWithYoutube" />
+          <span>Apply column count to YouTube homepage grid too</span>
+        </label>
+
+        <div class="field-row mt-8">
+          <label for="shelfBgTheme">Shelf background:</label>
+          <select id="shelfBgTheme">
+            <option value="default">Default (Subtle)</option>
+            <option value="transparent">Transparent (Seamless)</option>
+            <option value="solid_dark">Solid Dark</option>
+            <option value="glass">Frosted Glass</option>
+            <option value="custom">Custom Color</option>
+          </select>
+        </div>
+
+        <div id="customBgGroup" class="custom-bg-group hidden">
+          <div class="field-row">
+            <label for="shelfCustomColor">Color:</label>
+            <input type="color" id="shelfCustomColor" value="#1a2433" />
+          </div>
+          <div class="field-row">
+            <label for="shelfCustomOpacity">Opacity (<span id="opacityVal">85</span>%):</label>
+            <input type="range" id="shelfCustomOpacity" min="0" max="100" value="85" />
+          </div>
+        </div>
+
+        <div class="mt-8">
+          <p class="hint-text">Card details (applies to shelves &amp; homepage):</p>
+          <label class="checkbox-row">
+            <input type="checkbox" id="showChannelLogo" />
+            <span>Show channel logo / avatar</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="showViewCount" />
+            <span>Show view counts</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="showUploadDate" />
+            <span>Show upload date</span>
+          </label>
+        </div>
+      </section>
+
+      <section class="card-section">
+        <h2 class="section-title">Buttons, Sorting &amp; Filters</h2>
         <div class="field-row">
-          <label for="sortOrder">Sort:</label>
+          <label for="sortOrder">Default sort:</label>
           <select id="sortOrder">
             <option value="default">Default (playlist order)</option>
             <option value="reverse">Oldest first</option>
@@ -90,10 +156,11 @@
             <option value="random">Random</option>
           </select>
         </div>
-      </section>
 
-      <section class="card-section">
-        <h2 class="section-title">Buttons &amp; Filters</h2>
+        <label class="checkbox-row mt-8">
+          <input type="checkbox" id="showSurpriseMeButton" />
+          <span>Show "Surprise Me" random video button</span>
+        </label>
         <label class="checkbox-row">
           <input type="checkbox" id="showOneClickRemove" />
           <span>1-click remove button on thumbnails</span>
@@ -106,7 +173,7 @@
           <input type="checkbox" id="showAddButtonOnFeed" />
           <span>"+ Watch Later" button at bottom of feed videos</span>
         </label>
-        <label class="checkbox-row mt-8">
+        <label class="checkbox-row">
           <input type="checkbox" id="showDurationFilters" />
           <span>Show duration filter chips</span>
         </label>
