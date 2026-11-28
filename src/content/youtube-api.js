@@ -17,7 +17,7 @@
     } catch (e) {}
   }
 
-  function getCfgFromBridge(timeout = 350) {
+  function callBridge(type, payload = {}, timeout = 300) {
     injectBridge();
     return new Promise((resolve) => {
       const reqId = 'r_' + Math.random().toString(36).slice(2);
@@ -44,7 +44,7 @@
       window.addEventListener('yt-wl-bridge-response', onMsg);
       window.dispatchEvent(
         new CustomEvent('yt-wl-bridge-request', {
-          detail: { requestId: reqId, type: 'GET_YTCFG' }
+          detail: { ...payload, requestId: reqId, type }
         })
       );
     });
@@ -79,11 +79,9 @@
   }
 
   async function getYtCfg() {
-    if (cachedCfg && cachedCfg.apiKey && cachedCfg.context) {
-      return cachedCfg;
-    }
-    const fromBridge = await getCfgFromBridge();
-    if (fromBridge && fromBridge.context) {
+    if (cachedCfg?.apiKey && cachedCfg?.context) return cachedCfg;
+    const fromBridge = await callBridge('GET_YTCFG');
+    if (fromBridge?.context) {
       cachedCfg = fromBridge;
       return fromBridge;
     }
@@ -115,11 +113,9 @@
     const base = sapisid || p3 || p1;
     if (!base) return null;
 
-    const parts = [];
-    parts.push(`SAPISIDHASH ${ts}_${await sha1(`${ts} ${base} ${origin}`)}`);
+    const parts = [`SAPISIDHASH ${ts}_${await sha1(`${ts} ${base} ${origin}`)}`];
     if (p1) parts.push(`SAPISID1PHASH ${ts}_${await sha1(`${ts} ${p1} ${origin}`)}`);
     if (p3) parts.push(`SAPISID3PHASH ${ts}_${await sha1(`${ts} ${p3} ${origin}`)}`);
-
     return parts.join(' ');
   }
 
@@ -137,12 +133,34 @@
 
     if (cfg.delegatedSessionId) {
       headers['X-Goog-PageId'] = cfg.delegatedSessionId;
-    } else if (cfg.datasyncId && cfg.datasyncId.includes('||')) {
+    } else if (cfg.datasyncId?.includes('||')) {
       const pageId = cfg.datasyncId.split('||')[0];
       if (pageId) headers['X-Goog-PageId'] = pageId;
     }
 
     return headers;
+  }
+
+  async function postInnerTube(endpoint, payload) {
+    const cfg = await getYtCfg();
+    if (!cfg?.context) throw new Error('No ytcfg');
+
+    const headers = await makeHeaders(cfg);
+    if (!headers['Authorization']) throw new Error('Not logged in');
+
+    const url = cfg.apiKey
+      ? `https://www.youtube.com/youtubei/v1/${endpoint}?key=${encodeURIComponent(cfg.apiKey)}&prettyPrint=false`
+      : `https://www.youtube.com/youtubei/v1/${endpoint}?prettyPrint=false`;
+
+    const res = await fetch(url, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: JSON.stringify({ context: cfg.context, ...payload })
+    });
+
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return await res.json();
   }
 
   function toSeconds(str) {
@@ -158,7 +176,7 @@
     if (!node) return '';
     if (typeof node === 'string') return node;
     if (node.simpleText) return node.simpleText;
-    if (node.content && typeof node.content === 'string') return node.content;
+    if (typeof node.content === 'string') return node.content;
     if (Array.isArray(node.runs)) return node.runs.map((r) => r.text || '').join('');
     return '';
   }
@@ -167,22 +185,17 @@
     let viewsText = '';
     let dateText = '';
 
-    if (Array.isArray(runs) && runs.length > 0) {
-      const cleanParts = runs
+    if (Array.isArray(runs) && runs.length) {
+      const parts = runs
         .map((r) => (r.text || '').trim())
         .filter((t) => t && t !== '•' && t !== '·');
-      if (cleanParts.length >= 2) {
-        viewsText = cleanParts[0];
-        dateText = cleanParts.slice(1).join(' ');
-        return { viewsText, dateText };
+      if (parts.length >= 2) {
+        return { viewsText: parts[0], dateText: parts.slice(1).join(' ') };
       }
     }
 
     if (infoText) {
-      const parts = infoText
-        .split(/[•·]/)
-        .map((s) => s.trim())
-        .filter(Boolean);
+      const parts = infoText.split(/[•·]/).map((s) => s.trim()).filter(Boolean);
       if (parts.length >= 2) {
         viewsText = parts[0];
         dateText = parts.slice(1).join(' ');
@@ -196,7 +209,7 @@
   }
 
   function parseVideoItem(r, idx) {
-    if (!r || !r.videoId) return null;
+    if (!r?.videoId) return null;
 
     const videoId = r.videoId;
     let setVideoId = r.setVideoId || null;
@@ -205,11 +218,10 @@
       for (const item of r.menu.menuRenderer.items) {
         const actions = item.menuServiceItemRenderer?.serviceEndpoint?.playlistEditEndpoint?.actions;
         if (Array.isArray(actions)) {
-          for (const a of actions) {
-            if (a.setVideoId) {
-              setVideoId = a.setVideoId;
-              break;
-            }
+          const found = actions.find((a) => a.setVideoId);
+          if (found) {
+            setVideoId = found.setVideoId;
+            break;
           }
         }
       }
@@ -220,12 +232,9 @@
     const channelName = byline ? byline.text : getText(r.shortBylineText) || '';
     const channelUrl = byline?.navigationEndpoint?.browseEndpoint?.canonicalBaseUrl || '';
 
-    let thumbnail = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
     const thumbs = r.thumbnail?.thumbnails;
-    if (Array.isArray(thumbs) && thumbs.length > 0) {
-      const last = thumbs[thumbs.length - 1];
-      if (last?.url) thumbnail = last.url;
-    }
+    const lastThumb = Array.isArray(thumbs) && thumbs.length ? thumbs[thumbs.length - 1] : null;
+    const thumbnail = lastThumb?.url || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
 
     const durationText = getText(r.lengthText) || '';
     const durationSeconds = r.lengthSeconds
@@ -287,45 +296,21 @@
   function extractPlaylistTitle(root, fallbackId) {
     if (fallbackId === 'WL') return 'Watch Later';
     if (fallbackId === 'LL') return 'Liked Videos';
-    try {
-      const metaTitle = root?.metadata?.playlistMetadataRenderer?.title;
-      if (metaTitle) return metaTitle;
+    const metaTitle = root?.metadata?.playlistMetadataRenderer?.title;
+    if (metaTitle) return metaTitle;
 
-      const headerTitle = getText(root?.header?.playlistHeaderRenderer?.title);
-      if (headerTitle) return headerTitle;
+    const headerTitle = getText(root?.header?.playlistHeaderRenderer?.title);
+    if (headerTitle) return headerTitle;
 
-      const pageHeaderTitle =
-        root?.header?.pageHeaderRenderer?.pageTitle ||
-        getText(root?.header?.pageHeaderRenderer?.content?.pageHeaderViewModel?.title?.dynamicTextViewModel?.text);
-      if (pageHeaderTitle) return pageHeaderTitle;
-    } catch (e) {}
-    return fallbackId;
+    const pageHeaderTitle =
+      root?.header?.pageHeaderRenderer?.pageTitle ||
+      getText(root?.header?.pageHeaderRenderer?.content?.pageHeaderViewModel?.title?.dynamicTextViewModel?.text);
+    return pageHeaderTitle || fallbackId;
   }
 
   async function fetchPlaylistViaBrowseApi(playlistId = 'WL') {
-    const cfg = await getYtCfg();
-    if (!cfg?.context) throw new Error('No ytcfg');
-
-    const headers = await makeHeaders(cfg);
-    if (!headers['Authorization']) throw new Error('No auth cookie');
-
     const browseId = playlistId.startsWith('VL') ? playlistId : `VL${playlistId}`;
-    const url = cfg.apiKey
-      ? `https://www.youtube.com/youtubei/v1/browse?key=${encodeURIComponent(cfg.apiKey)}&prettyPrint=false`
-      : 'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false';
-
-    const res = await fetch(url, {
-      method: 'POST',
-      credentials: 'include',
-      headers,
-      body: JSON.stringify({
-        context: cfg.context,
-        browseId
-      })
-    });
-
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
+    const json = await postInnerTube('browse', { browseId });
     return {
       title: extractPlaylistTitle(json, playlistId),
       videos: collectPlaylistVideos(json)
@@ -365,22 +350,14 @@
     const cleanId = playlistId.startsWith('VL') ? playlistId.slice(2) : playlistId;
     try {
       const data = await fetchPlaylistViaBrowseApi(cleanId);
-      if (data && Array.isArray(data.videos) && data.videos.length > 0) {
-        return data;
-      }
+      if (data?.videos?.length) return data;
     } catch (e) {}
     return await fetchPlaylistViaPage(cleanId);
-  }
-
-  async function fetchWatchLaterVideos() {
-    const data = await fetchPlaylistData('WL');
-    return data.videos;
   }
 
   function findPlaylistsInObject(node, map) {
     if (!node || typeof node !== 'object') return;
 
-    // 1. Guide entry renderer (sidebar)
     if (node.guideEntryRenderer) {
       const g = node.guideEntryRenderer;
       const browseId = g.navigationEndpoint?.browseEndpoint?.browseId || '';
@@ -391,23 +368,18 @@
       }
     }
 
-    // 2. GridPlaylistRenderer or PlaylistRenderer
-    const plRenderer = node.gridPlaylistRenderer || node.playlistRenderer;
-    if (plRenderer && plRenderer.playlistId) {
-      const id = plRenderer.playlistId;
-      const title = getText(plRenderer.title) || id;
-      if (id && !map.has(id)) map.set(id, { id, title });
+    const pl = node.gridPlaylistRenderer || node.playlistRenderer;
+    if (pl?.playlistId) {
+      const id = pl.playlistId;
+      const title = getText(pl.title) || id;
+      if (!map.has(id)) map.set(id, { id, title });
     }
 
-    // 3. Modern lockupViewModel (used on /feed/playlists)
-    if (node.lockupViewModel && node.lockupViewModel.contentId) {
+    if (node.lockupViewModel?.contentId) {
       const l = node.lockupViewModel;
       const id = l.contentId;
-      const title =
-        l.metadata?.lockupMetadataViewModel?.title?.content ||
-        getText(l.metadata?.lockupMetadataViewModel?.title) ||
-        '';
-      if (id && (id.startsWith('PL') || id === 'WL' || id === 'LL') && title && !map.has(id)) {
+      const title = getText(l.metadata?.lockupMetadataViewModel?.title);
+      if ((id.startsWith('PL') || id === 'WL' || id === 'LL') && title && !map.has(id)) {
         map.set(id, { id, title });
       }
     }
@@ -423,84 +395,43 @@
   }
 
   async function fetchUserPlaylists() {
-    const map = new Map();
-    map.set('WL', { id: 'WL', title: 'Watch Later' });
-    map.set('LL', { id: 'LL', title: 'Liked Videos' });
+    const map = new Map([
+      ['WL', { id: 'WL', title: 'Watch Later' }],
+      ['LL', { id: 'LL', title: 'Liked Videos' }]
+    ]);
 
-    // Scan any playlist links already visible in YouTube's sidebar DOM
     document.querySelectorAll('a[href*="/playlist?list="]').forEach((a) => {
-      const href = a.getAttribute('href') || '';
-      const m = href.match(/[?&]list=([a-zA-Z0-9_-]+)/);
+      const m = (a.getAttribute('href') || '').match(/[?&]list=([a-zA-Z0-9_-]+)/);
       const title = (a.textContent || '').trim();
-      if (m && m[1] && title && !map.has(m[1])) {
+      if (m?.[1] && title && !map.has(m[1])) {
         map.set(m[1], { id: m[1], title });
       }
     });
 
     try {
-      const cfg = await getYtCfg();
-      const headers = await makeHeaders(cfg);
-      if (headers['Authorization']) {
-        // 1. Fetch from YouTube Guide API
-        const guideUrl = cfg.apiKey
-          ? `https://www.youtube.com/youtubei/v1/guide?key=${encodeURIComponent(cfg.apiKey)}&prettyPrint=false`
-          : 'https://www.youtube.com/youtubei/v1/guide?prettyPrint=false';
-        const guideRes = await fetch(guideUrl, {
-          method: 'POST',
-          credentials: 'include',
-          headers,
-          body: JSON.stringify({ context: cfg.context })
-        });
-        if (guideRes.ok) {
-          const guideJson = await guideRes.json();
-          findPlaylistsInObject(guideJson, map);
-        }
+      const guideJson = await postInnerTube('guide', {});
+      findPlaylistsInObject(guideJson, map);
+    } catch (e) {}
 
-        // 2. Fetch from FEplaylist_aggregation
-        const browseUrl = cfg.apiKey
-          ? `https://www.youtube.com/youtubei/v1/browse?key=${encodeURIComponent(cfg.apiKey)}&prettyPrint=false`
-          : 'https://www.youtube.com/youtubei/v1/browse?prettyPrint=false';
-        const plRes = await fetch(browseUrl, {
-          method: 'POST',
-          credentials: 'include',
-          headers,
-          body: JSON.stringify({
-            context: cfg.context,
-            browseId: 'FEplaylist_aggregation'
-          })
-        });
-        if (plRes.ok) {
-          const plJson = await plRes.json();
-          findPlaylistsInObject(plJson, map);
-        }
-      }
+    try {
+      const plJson = await postInnerTube('browse', { browseId: 'FEplaylist_aggregation' });
+      findPlaylistsInObject(plJson, map);
     } catch (e) {}
 
     return Array.from(map.values());
   }
 
   async function editPlaylist(playlistId, actions) {
-    const cfg = await getYtCfg();
-    const headers = await makeHeaders(cfg);
-    if (!headers['Authorization']) throw new Error('Not logged in');
-
-    const url = cfg.apiKey
-      ? `https://www.youtube.com/youtubei/v1/browse/edit_playlist?key=${encodeURIComponent(cfg.apiKey)}&prettyPrint=false`
-      : 'https://www.youtube.com/youtubei/v1/browse/edit_playlist?prettyPrint=false';
-
-    const res = await fetch(url, {
-      method: 'POST',
-      credentials: 'include',
-      headers,
-      body: JSON.stringify({
-        context: cfg.context,
-        playlistId: playlistId || 'WL',
-        actions
-      })
+    return await postInnerTube('browse/edit_playlist', {
+      playlistId: playlistId || 'WL',
+      actions
     });
+  }
 
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.json();
+  async function getSetVideoIdFromBridge(videoId) {
+    if (!videoId) return null;
+    const data = await callBridge('GET_SET_VIDEO_ID', { videoId }, 250);
+    return data?.setVideoId || null;
   }
 
   async function addVideoToWatchLater(videoId, playlistId = 'WL') {
@@ -508,14 +439,17 @@
   }
 
   async function removeVideoFromPlaylist(playlistId, videoId, setVideoId) {
-    const action = setVideoId
-      ? { action: 'ACTION_REMOVE_VIDEO', setVideoId, removedVideoId: videoId }
-      : { action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: videoId };
-    return await editPlaylist(playlistId || 'WL', [action]);
-  }
-
-  async function removeVideoFromWatchLater(videoId, setVideoId) {
-    return await removeVideoFromPlaylist('WL', videoId, setVideoId);
+    const target = playlistId || 'WL';
+    if (setVideoId) {
+      try {
+        return await editPlaylist(target, [
+          { action: 'ACTION_REMOVE_VIDEO', setVideoId, removedVideoId: videoId }
+        ]);
+      } catch (e) {}
+    }
+    return await editPlaylist(target, [
+      { action: 'ACTION_REMOVE_VIDEO_BY_VIDEO_ID', removedVideoId: videoId }
+    ]);
   }
 
   async function removeMultipleVideosFromPlaylist(playlistId, videos) {
@@ -528,18 +462,12 @@
     return await editPlaylist(playlistId || 'WL', actions);
   }
 
-  async function removeMultipleVideosFromWatchLater(videos) {
-    return await removeMultipleVideosFromPlaylist('WL', videos);
-  }
-
   global.YTWLApi = {
     fetchPlaylistData,
-    fetchWatchLaterVideos,
     fetchUserPlaylists,
+    getSetVideoIdFromBridge,
     addVideoToWatchLater,
     removeVideoFromPlaylist,
-    removeVideoFromWatchLater,
-    removeMultipleVideosFromPlaylist,
-    removeMultipleVideosFromWatchLater
+    removeMultipleVideosFromPlaylist
   };
 })(typeof window !== 'undefined' ? window : this);

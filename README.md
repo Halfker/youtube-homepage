@@ -1,32 +1,47 @@
-# youtube-homepage
+<div align="center">
+  <img src="icons/icon.svg" width="72" alt="youtube-homepage logo" />
+  <h1>youtube-homepage</h1>
 
-Firefox extension to customize the YouTube homepage and put your **Watch Later** (and any other playlists) at the top of the feed.
+  <p>
+    <img src="https://img.shields.io/badge/Firefox-Extension-FF7139?logo=firefoxbrowser&logoColor=white" alt="Firefox Extension" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3" /></a>
+  </p>
+</div>
 
-I built this because I kept saving videos to Watch Later and never actually watching them due to the homepage algorithm. This puts your saved playlists in the first rows on `youtube.com` so you see them first.
+A Firefox extension that puts your **Watch Later** (and any other playlists you choose) right at the top of the YouTube homepage.
 
-## What it does
+I made this because I kept saving videos to Watch Later and never actually watching them—YouTube's homepage recommendations always got in the way. With this extension, your saved playlists show up in the first row(s) as soon as you open YouTube.
 
-- **Multiple playlist shelves**: Show Watch Later, Liked Videos, or any of your other playlists as separate shelves on the homepage. Auto-detects your playlists or lets you paste any playlist URL/ID.
-- **1-click remove** button on thumbnails to quickly clear videos from your playlist without opening menus.
-- **Surprise Me** button on each shelf to pick and play a random video matching your current filter.
-- **Distraction-free mode** option to hide standard homepage recommendations completely, plus an option to hide YouTube Shorts.
-- **Grid & card customization**:
-  - Choose 2–6 videos per row (and optionally apply the same column count to the main YouTube homepage grid).
-  - Toggle channel avatar/logo, view counts, and upload dates on both your shelves and the homepage feed.
-  - Customize the shelf background (Default, Transparent/Seamless, Solid Dark, Frosted Glass, or a custom color + opacity).
-- Sort shelves by playlist order, oldest first, in-progress first, or random shuffle.
-- Quick filter chips by video length (`< 10m`, `10-30m`, `30m+`) and a button to clean up already watched videos.
-- Caches playlist data locally in `browser.storage.local` so shelves load right away without waiting on a network request every time.
+<p align="center">
+  <img src="img/3.png" alt="Homepage Watch Later Shelf" width="95%" />
+</p>
 
-## Running locally in Firefox
+## Features
+
+- **Custom playlist shelves on the homepage** – Display Watch Later, Liked Videos, or any other playlist at the top of `youtube.com`. You can auto-detect playlists from your account or paste a playlist URL/ID.
+- **1-click remove** – Hover over a thumbnail and remove a video from the playlist in one click without opening dropdown menus.
+- **Feed control** – Keep normal YouTube recommendations below your shelves, or switch to **Distraction-free mode** to hide recommendations completely. Also includes a toggle to hide Shorts on the homepage.
+- **Layout & appearance tweaks** – Pick how many rows and videos per row to show, change the shelf background (subtle, seamless/transparent, solid dark, frosted glass, or custom color), and toggle channel avatars, view counts, or upload dates.
+- **Sorting & quick filters** – Sort by default order, oldest first, in-progress first, or random. Includes duration filter chips (`< 10m`, `10-30m`, `30m+`), a "Surprise Me" random button, and a "Clean Watched" button.
+- **Local caching** – Stores playlist items in `browser.storage.local` so your shelves render right away on page load instead of waiting on network requests every time.
+
+## Settings Popup
+
+<p align="center">
+  <img src="img/1.png" alt="Popup Settings - Playlists and Feed Behavior" width="360" />
+  &nbsp;&nbsp;
+  <img src="img/2.png" alt="Popup Settings - Grid and Appearance" width="360" />
+</p>
+
+## How to run it in Firefox
 
 1. Open Firefox and go to `about:debugging#/runtime/this-firefox`
 2. Click **Load Temporary Add-on...**
-3. Pick `manifest.json` from this repo.
-4. Go to [youtube.com](https://www.youtube.com) (make sure you're logged in).
+3. Select `manifest.json` from this folder.
+4. Open [youtube.com](https://www.youtube.com) (make sure you're signed in).
 
-Click the extension icon in the toolbar to manage your shelves, grid layout, and appearance.
+Click the extension icon in your toolbar to tweak your shelves and layout.
 
 ## License
 
-GPL-3.0 (see [LICENSE](LICENSE))
+GPL-3.0 – see [LICENSE](LICENSE).

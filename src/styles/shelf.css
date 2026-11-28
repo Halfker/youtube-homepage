@@ -693,3 +693,60 @@ html.yt-wl-sync-yt-grid ytd-browse[page-subtype="home"] ytd-rich-grid-renderer {
   opacity: 0;
   transform: translateY(8px);
 }
+
+ytd-playlist-video-renderer.yt-wl-playlist-row-removing {
+  opacity: 0.3;
+  pointer-events: none;
+  transition: opacity 0.2s ease;
+}
+
+.yt-wl-playlist-remove-wrap {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  flex-shrink: 0;
+  margin: 0 4px 0 8px;
+}
+
+.yt-wl-playlist-remove-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border-radius: 18px;
+  border: 1px solid rgba(231, 76, 60, 0.38);
+  background: rgba(231, 76, 60, 0.12);
+  color: #ff6b6b;
+  font-family: "Roboto", "Arial", sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.yt-wl-playlist-remove-btn:hover {
+  background: #cc0000;
+  border-color: #ff4d4d;
+  color: #ffffff;
+}
+
+.yt-wl-playlist-remove-btn:active {
+  transform: scale(0.96);
+}
+
+.yt-wl-playlist-remove-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+@media (max-width: 700px) {
+  .yt-wl-playlist-remove-label {
+    display: none;
+  }
+
+  .yt-wl-playlist-remove-btn {
+    padding: 7px;
+    border-radius: 50%;
+  }
+}

@@ -5,11 +5,8 @@
       <stop offset="100%" stop-color="#CC0000" />
     </linearGradient>
   </defs>
-  <!-- Rounded YouTube-style badge -->
   <rect x="8" y="16" width="112" height="96" rx="24" fill="url(#bg)" />
-  <!-- Play triangle shifted left -->
   <polygon points="44,44 44,84 78,64" fill="#FFFFFF" />
-  <!-- Clock badge overlay in bottom-right -->
   <circle cx="92" cy="88" r="26" fill="#0F0F0F" stroke="#FFFFFF" stroke-width="4" />
   <circle cx="92" cy="88" r="20" fill="#212121" />
   <path d="M92 76 V88 L100 94" stroke="#3EA6FF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none" />

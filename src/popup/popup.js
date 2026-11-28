@@ -27,6 +27,7 @@
     sortOrder: document.getElementById('sortOrder'),
     showSurpriseMeButton: document.getElementById('showSurpriseMeButton'),
     showOneClickRemove: document.getElementById('showOneClickRemove'),
+    showPlaylistPageRemove: document.getElementById('showPlaylistPageRemove'),
     showLoadMoreButton: document.getElementById('showLoadMoreButton'),
     showAddButtonOnFeed: document.getElementById('showAddButtonOnFeed'),
     showDurationFilters: document.getElementById('showDurationFilters'),
@@ -54,6 +55,20 @@
     }, 1500);
   }
 
+  async function broadcastToYoutubeTabs(msg) {
+    const replies = [];
+    if (!ext.tabs?.query) return replies;
+    const tabs = await ext.tabs.query({ url: '*://*.youtube.com/*' });
+    for (const t of tabs) {
+      if (t.id) {
+        try {
+          replies.push(await ext.tabs.sendMessage(t.id, msg));
+        } catch (e) {}
+      }
+    }
+    return replies;
+  }
+
   function toggleCountInputs(mode) {
     const isCustom = mode === 'custom_count';
     els.rowCountGroup.classList.toggle('hidden', isCustom);
@@ -74,17 +89,28 @@
     }
 
     for (const kp of known) {
-      if (kp && kp.id && !seen.has(kp.id)) {
+      if (!kp?.id) continue;
+      if (!seen.has(kp.id)) {
         result.push({ id: kp.id, title: kp.title || kp.id, enabled: false });
         seen.add(kp.id);
-      } else if (kp && kp.id && kp.title) {
-        const idx = result.findIndex((s) => s.id === kp.id);
-        if (idx !== -1 && (!result[idx].title || result[idx].title === kp.id)) {
-          result[idx].title = kp.title;
+      } else if (kp.title) {
+        const item = result.find((s) => s.id === kp.id);
+        if (item && (!item.title || item.title === kp.id)) {
+          item.title = kp.title;
         }
       }
     }
     return result;
+  }
+
+  function createIconBtn(label, title, extraClass, onClick) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `icon-mini-btn ${extraClass || ''}`.trim();
+    btn.textContent = label;
+    btn.title = title;
+    btn.addEventListener('click', onClick);
+    return btn;
   }
 
   function renderPlaylistList() {
@@ -124,49 +150,33 @@
       controls.className = 'playlist-controls';
 
       if (idx > 0) {
-        const upBtn = document.createElement('button');
-        upBtn.type = 'button';
-        upBtn.className = 'icon-mini-btn';
-        upBtn.textContent = '▲';
-        upBtn.title = 'Move shelf up';
-        upBtn.addEventListener('click', async () => {
-          const tmp = currentShelves[idx - 1];
-          currentShelves[idx - 1] = currentShelves[idx];
-          currentShelves[idx] = tmp;
-          renderPlaylistList();
-          await saveAll();
-        });
-        controls.appendChild(upBtn);
+        controls.appendChild(
+          createIconBtn('▲', 'Move shelf up', '', async () => {
+            [currentShelves[idx - 1], currentShelves[idx]] = [currentShelves[idx], currentShelves[idx - 1]];
+            renderPlaylistList();
+            await saveAll();
+          })
+        );
       }
 
       if (idx < currentShelves.length - 1) {
-        const downBtn = document.createElement('button');
-        downBtn.type = 'button';
-        downBtn.className = 'icon-mini-btn';
-        downBtn.textContent = '▼';
-        downBtn.title = 'Move shelf down';
-        downBtn.addEventListener('click', async () => {
-          const tmp = currentShelves[idx + 1];
-          currentShelves[idx + 1] = currentShelves[idx];
-          currentShelves[idx] = tmp;
-          renderPlaylistList();
-          await saveAll();
-        });
-        controls.appendChild(downBtn);
+        controls.appendChild(
+          createIconBtn('▼', 'Move shelf down', '', async () => {
+            [currentShelves[idx + 1], currentShelves[idx]] = [currentShelves[idx], currentShelves[idx + 1]];
+            renderPlaylistList();
+            await saveAll();
+          })
+        );
       }
 
       if (shelf.id !== 'WL') {
-        const rmBtn = document.createElement('button');
-        rmBtn.type = 'button';
-        rmBtn.className = 'icon-mini-btn danger';
-        rmBtn.textContent = '✕';
-        rmBtn.title = 'Remove from list';
-        rmBtn.addEventListener('click', async () => {
-          currentShelves.splice(idx, 1);
-          renderPlaylistList();
-          await saveAll();
-        });
-        controls.appendChild(rmBtn);
+        controls.appendChild(
+          createIconBtn('✕', 'Remove from list', 'danger', async () => {
+            currentShelves.splice(idx, 1);
+            renderPlaylistList();
+            await saveAll();
+          })
+        );
       }
 
       row.appendChild(label);
@@ -177,7 +187,7 @@
 
   async function updateCacheLabel() {
     const map = await window.YTWLSettings.getAllCachedPlaylists();
-    const entries = Object.values(map).filter((e) => e && Array.isArray(e.videos) && e.videos.length > 0);
+    const entries = Object.values(map).filter((e) => e?.videos?.length > 0);
     if (!entries.length) {
       els.cacheInfoText.textContent = 'No cached playlists';
       els.cacheInfoText.style.color = '#aaaaaa';
@@ -227,6 +237,7 @@
     els.sortOrder.value = s.sortOrder || 'default';
     els.showSurpriseMeButton.checked = s.showSurpriseMeButton !== false;
     els.showOneClickRemove.checked = Boolean(s.showOneClickRemove);
+    els.showPlaylistPageRemove.checked = s.showPlaylistPageRemove !== false;
     els.showLoadMoreButton.checked = Boolean(s.showLoadMoreButton);
     els.showAddButtonOnFeed.checked = Boolean(s.showAddButtonOnFeed);
     els.showDurationFilters.checked = Boolean(s.showDurationFilters);
@@ -263,6 +274,7 @@
       sortOrder: els.sortOrder.value,
       showSurpriseMeButton: els.showSurpriseMeButton.checked,
       showOneClickRemove: els.showOneClickRemove.checked,
+      showPlaylistPageRemove: els.showPlaylistPageRemove.checked,
       showLoadMoreButton: els.showLoadMoreButton.checked,
       showAddButtonOnFeed: els.showAddButtonOnFeed.checked,
       showDurationFilters: els.showDurationFilters.checked,
@@ -282,19 +294,15 @@
   }
 
   async function handleAddCustomPlaylist() {
-    const raw = els.customPlaylistInput.value;
-    const id = window.YTWLSettings.extractPlaylistId(raw);
+    const id = window.YTWLSettings.extractPlaylistId(els.customPlaylistInput.value);
     if (!id) {
       showStatus('Invalid Playlist URL/ID');
       return;
     }
 
     const existing = currentShelves.find((s) => s.id === id);
-    if (existing) {
-      existing.enabled = true;
-    } else {
-      currentShelves.push({ id, title: id, enabled: true });
-    }
+    if (existing) existing.enabled = true;
+    else currentShelves.push({ id, title: id, enabled: true });
 
     els.customPlaylistInput.value = '';
     renderPlaylistList();
@@ -310,16 +318,17 @@
     fillForm(s, known);
     await updateCacheLabel();
 
-    document.querySelectorAll('#settingsForm input:not(#customPlaylistInput), #settingsForm select').forEach((node) => {
-      if (node.closest('#playlistList')) return;
-      node.addEventListener('change', saveAll);
-      if (node.type === 'range' || node.type === 'color') {
-        node.addEventListener('input', saveAll);
-      }
-    });
+    document
+      .querySelectorAll('#settingsForm input:not(#customPlaylistInput), #settingsForm select')
+      .forEach((node) => {
+        if (node.closest('#playlistList')) return;
+        node.addEventListener('change', saveAll);
+        if (node.type === 'range' || node.type === 'color') {
+          node.addEventListener('input', saveAll);
+        }
+      });
 
     els.enabled.addEventListener('change', saveAll);
-
     els.addPlaylistBtn.addEventListener('click', handleAddCustomPlaylist);
     els.customPlaylistInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
@@ -332,24 +341,16 @@
       els.detectPlaylistsBtn.textContent = 'Scanning...';
       els.detectPlaylistsBtn.disabled = true;
       try {
-        if (ext.tabs?.query) {
-          const tabs = await ext.tabs.query({ url: '*://*.youtube.com/*' });
-          for (const t of tabs) {
-            if (t.id) {
-              try {
-                const res = await ext.tabs.sendMessage(t.id, { type: 'DISCOVER_PLAYLISTS' });
-                if (res && Array.isArray(res.playlists)) {
-                  currentShelves = mergeShelvesWithKnown(currentShelves, res.playlists);
-                  renderPlaylistList();
-                  await saveAll();
-                }
-              } catch (e) {}
-            }
+        const replies = await broadcastToYoutubeTabs({ type: 'DISCOVER_PLAYLISTS' });
+        for (const res of replies) {
+          if (Array.isArray(res?.playlists)) {
+            currentShelves = mergeShelvesWithKnown(currentShelves, res.playlists);
           }
         }
         const latestKnown = await window.YTWLSettings.getKnownPlaylists();
         currentShelves = mergeShelvesWithKnown(currentShelves, latestKnown);
         renderPlaylistList();
+        await saveAll();
         showStatus('Playlists updated');
       } finally {
         els.detectPlaylistsBtn.textContent = 'Detect Playlists';
@@ -361,16 +362,7 @@
       els.syncCacheBtn.textContent = '...';
       els.syncCacheBtn.disabled = true;
       try {
-        if (ext.tabs?.query) {
-          const tabs = await ext.tabs.query({ url: '*://*.youtube.com/*' });
-          for (const t of tabs) {
-            if (t.id) {
-              try {
-                await ext.tabs.sendMessage(t.id, { type: 'FORCE_SYNC_CACHE' });
-              } catch (e) {}
-            }
-          }
-        }
+        await broadcastToYoutubeTabs({ type: 'FORCE_SYNC_CACHE' });
         await updateCacheLabel();
         showStatus('Cache synced');
       } finally {
