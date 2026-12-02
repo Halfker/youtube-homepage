@@ -3,7 +3,7 @@
   <h1>youtube-homepage</h1>
 
   <p>
-    <img src="https://img.shields.io/badge/Firefox-Extension-FF7139?logo=firefoxbrowser&logoColor=white" alt="Firefox Extension" />
+    <a href="https://addons.mozilla.org/en-US/firefox/addon/homepage-customizer-for-yt/"><img src="https://img.shields.io/badge/Firefox-Get%20the%20Add--on-FF7139?logo=firefoxbrowser&logoColor=white" alt="Get it on Firefox Add-ons" /></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3" /></a>
   </p>
 </div>
@@ -33,14 +33,20 @@ I made this because I kept saving videos to Watch Later and never actually watch
   <img src="img/2.png" alt="Popup Settings - Grid and Appearance" width="360" />
 </p>
 
-## How to run it in Firefox
+## Installation
+
+### Firefox Add-ons (Recommended)
+
+Install directly from Mozilla Add-ons: **[Homepage Customizer for YT – Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/homepage-customizer-for-yt/)**
+
+Once installed, open [youtube.com](https://www.youtube.com) (make sure you're signed in) and click the extension icon in your toolbar to tweak your shelves and layout.
+
+### Load from source (Development)
 
 1. Open Firefox and go to `about:debugging#/runtime/this-firefox`
 2. Click **Load Temporary Add-on...**
 3. Select `manifest.json` from this folder.
 4. Open [youtube.com](https://www.youtube.com) (make sure you're signed in).
-
-Click the extension icon in your toolbar to tweak your shelves and layout.
 
 ## License
 
