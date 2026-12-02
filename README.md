@@ -25,13 +25,46 @@ I made this because I kept saving videos to Watch Later and never actually watch
 - **Sorting & quick filters** – Sort by default order, oldest first, in-progress first, or random. Includes duration filter chips (`< 10m`, `10-30m`, `30m+`), a "Surprise Me" random button, and a "Clean Watched" button.
 - **Local caching** – Stores playlist items in `browser.storage.local` so your shelves render right away on page load instead of waiting on network requests every time.
 
-## Settings Popup
+## Settings
+
+Click the extension icon in your toolbar to open the settings popup. All changes auto-save immediately, and you can toggle the extension on/off from the top-right switch or restore defaults with the **Reset** button.
 
 <p align="center">
   <img src="img/1.png" alt="Popup Settings - Playlists and Feed Behavior" width="360" />
   &nbsp;&nbsp;
   <img src="img/2.png" alt="Popup Settings - Grid and Appearance" width="360" />
 </p>
+
+### Playlist Shelves
+- **Detect Playlists** – Automatically fetches playlists from your signed-in YouTube account so you can check/uncheck which ones appear on your homepage.
+- **Add custom playlist** – Paste any YouTube playlist URL or ID (e.g. `PL...`) to add it as a shelf.
+
+### Feed Behavior
+- **Show above recommendations** – Displays your playlist shelves at the top while keeping the regular YouTube feed underneath.
+- **Distraction-free mode** – Hides YouTube recommendations completely so only your shelves are shown.
+- **Hide Shorts on homepage** – Removes the Shorts shelf from the YouTube homepage.
+
+### Grid & Appearance
+- **Limit shelf by** – Choose between limiting each shelf by **Rows** (`1–4` rows) or a specific **Video count** (`1–50` videos).
+- **Videos per row** – Set `2` to `6` videos per row, with an optional toggle to **apply the same column count to the YouTube homepage grid**.
+- **Shelf background** – Choose between *Default (Subtle)*, *Transparent (Seamless)*, *Solid Dark*, *Frosted Glass*, or *Custom Color* (with color picker and opacity slider).
+- **Card details** – Toggle **channel logo / avatar**, **view counts**, and **upload date** for both your shelves and the homepage feed.
+
+### Buttons, Sorting & Filters
+- **Default sort** – Sort shelf videos by *Default (playlist order)*, *Oldest first*, *In-progress first*, or *Random*.
+- **Shelf & feed controls** – Individually toggle:
+  - *"Surprise Me"* random video button
+  - 1-click remove button on shelf thumbnails and on YouTube playlist pages
+  - *"Show More"* button at the bottom of a shelf
+  - *"+ Watch Later"* button on homepage feed videos
+  - Duration filter chips (`< 10m`, `10-30m`, `30m+`)
+  - *"Clean Watched"* button
+  - **Hide watched videos (≥ 90%)** to automatically filter out videos you've almost finished
+
+### Cache
+- **Sync / Clear** – Manually refresh playlist data from YouTube or clear the local cache.
+- **Refresh interval** – Control how often cached playlists auto-refresh (`5 min`, `10 min`, `30 min`, `1 hour`, or `Every page load`).
+- **Cache indicator** – Toggle the `"cached Xm ago"` badge shown on each shelf.
 
 ## Installation
 
